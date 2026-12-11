@@ -1,0 +1,4 @@
+chat_id,agent,group,started_at,duration_seconds,rating,rating_comment,tags,first_response_seconds,followup_note
+C-201,Ana,Support,2026-11-30 09:00,300,good,Great help,,45,
+C-202,Ben,Support,2026-11-30 10:00,120,unrated,,,30,
+C-203,Cara,Billing,2026-12-01 09:00,900,bad,Refund was slow,refund,60,Called customer refund issued

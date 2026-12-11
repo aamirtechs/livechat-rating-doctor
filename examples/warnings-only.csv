@@ -1,0 +1,4 @@
+chat_id,agent,group,started_at,duration_seconds,rating,rating_comment,tags,first_response_seconds,followup_note
+W-301,Ana,Support,2026-11-30 09:00,700,unrated,,,60,
+W-302,Ben,Billing,2026-11-30 10:00,300,good,Terrible wait but solved,,45,
+W-303,Cara,Tech,2026-11-30 11:00,500,bad,Rude,,400,Apologised by email

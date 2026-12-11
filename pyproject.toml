@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "livechat-rating-doctor"
+version = "1.0.0"
+description = "Audit a LiveChat chat ratings CSV export for overdue bad-rating follow-ups, bad rating clusters, slow first responses, long unrated chats, and good ratings with complaint comments"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+
+[project.scripts]
+livechat-rating-doctor = "livechat_rating_doctor:main_entry"
+
+[tool.setuptools]
+py-modules = ["livechat_rating_doctor"]
