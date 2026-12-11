@@ -1,0 +1,1031 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LiveChat Rating Doctor - AamirTechs</title>
+<style>
+:root{--navy:#0b1f3a;--gold:#d4a72c;--bg:#f6f8fb;--ink:#1c2733;--muted:#5b6b7c;--line:#d9e1ea}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;background:var(--bg);color:var(--ink)}
+header{background:var(--navy);color:#fff;padding:28px 20px;border-bottom:4px solid var(--gold)}
+header .wrap{max-width:880px;margin:0 auto}
+header h1{margin:0 0 6px;font-size:1.6rem}
+header p{margin:0;color:#c8d4e4}
+main{max-width:880px;margin:24px auto;padding:0 20px}
+.card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:20px;box-shadow:0 1px 3px rgba(11,31,58,.08)}
+label{display:block;font-weight:600;margin:14px 0 6px}
+.card>label:first-child{margin-top:0}
+textarea{width:100%;min-height:180px;padding:10px;border:1px solid var(--line);border-radius:8px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.85rem}
+textarea.small{min-height:110px}
+input[type=text],input[type=number],select{padding:8px 10px;border:1px solid var(--line);border-radius:8px;font-size:.95rem;width:100%}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-top:4px}
+.grid label{margin:0 0 6px}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
+button{background:var(--navy);color:#fff;border:0;border-radius:8px;padding:10px 18px;font-size:.95rem;cursor:pointer}
+button.alt{background:#fff;color:var(--navy);border:1px solid var(--navy)}
+button.gold{background:var(--gold);color:#0b1f3a;font-weight:600}
+pre{background:#0b1f3a;color:#eef3f9;border-radius:8px;padding:16px;overflow-x:auto;white-space:pre-wrap;word-break:break-word;min-height:60px;font-size:.85rem}
+footer{max-width:880px;margin:0 auto 32px;padding:0 20px;color:var(--muted);font-size:.9rem}
+footer a{color:var(--navy)}
+.hint{color:var(--muted);font-size:.85rem;margin-top:6px;font-weight:400}
+</style>
+</head>
+<body>
+<header><div class="wrap"><h1>LiveChat Rating Doctor</h1><p>Audit a LiveChat chat ratings CSV export for overdue bad-rating follow-ups, bad rating clusters, slow first responses with bad ratings, long unrated chats, and good ratings with complaint comments.</p></div></header>
+<main><div class="card">
+<label for="file">Input CSV file</label>
+<input type="file" id="file" accept=".csv,text/csv">
+<label for="input">Or paste the LiveChat chat ratings export CSV</label>
+<textarea id="input" spellcheck="false" placeholder="Paste a LiveChat chat ratings export CSV here, or load the sample."></textarea>
+<label>Options</label>
+<div class="grid">
+<div><label for="opt-followup">Follow-up days <span class="hint">(--followup-days)</span></label><input type="number" id="opt-followup" step="1" value="1"></div>
+<div><label for="opt-min-duration">Min duration seconds <span class="hint">(--min-duration)</span></label><input type="number" id="opt-min-duration" step="1" value="600"></div>
+<div><label for="opt-slow">Slow response seconds <span class="hint">(--slow-response)</span></label><input type="number" id="opt-slow" step="1" value="300"></div>
+<div><label for="opt-cluster">Cluster minimum <span class="hint">(--cluster-min)</span></label><input type="number" id="opt-cluster" step="1" value="3"></div>
+<div><label for="opt-asof">As of date <span class="hint">(--as-of, blank means now)</span></label><input type="text" id="opt-asof" value="2026-12-02" placeholder="2026-12-02"></div>
+<div><label for="opt-format">Output <span class="hint">(--json)</span></label><select id="opt-format"><option value="text">Text</option><option value="json">JSON</option></select></div>
+</div>
+<div class="row"><button class="gold" id="run" type="button">Run check</button><button class="alt" id="sample" type="button">Load sample</button><button class="alt" id="download" type="button">Download report</button></div>
+<label for="out">Report</label>
+<pre id="out">Your report will appear here.</pre>
+</div></main>
+<footer>
+<p>Built by AamirTechs. <a href="https://aamirtechs.github.io/">All tools</a> | <a href="https://github.com/aamirtechs/livechat-rating-doctor">Source</a></p>
+<p>Privacy: this tool runs 100% in your browser, nothing is uploaded.</p>
+</footer>
+<script id="core">
+// Pure logic port of livechat_rating_doctor.py. No DOM access in this
+// block. Counts the Python CLI keeps as arbitrary precision ints are BigInts
+// here, and timestamps are {micro, y, mo, d, h, mi}: BigInt microseconds
+// since the epoch (the UTC instant) plus the wall-clock fields as written,
+// which is what strftime in the CLI reports.
+var PY_WS_CLASS = "\\t\\n\\v\\f\\r \\x1c-\\x1f\\x85\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000";
+var PY_STRIP_RE = new RegExp("^[" + PY_WS_CLASS + "]+|[" + PY_WS_CLASS + "]+$", "g");
+function pyStrip(s) { return String(s).replace(PY_STRIP_RE, ""); }
+function cpLen(s) { return Array.from(String(s)).length; }
+function padRightCp(s, w) {
+  s = String(s);
+  var n = cpLen(s);
+  while (n < w) { s += " "; n++; }
+  return s;
+}
+function padLeftCp(s, w) {
+  s = String(s);
+  var n = cpLen(s);
+  while (n < w) { s = " " + s; n++; }
+  return s;
+}
+function truncCp(s, n) { return Array.from(String(s)).slice(0, n).join(""); }
+function cmpPyStr(a, b) {
+  var aa = Array.from(String(a)), bb = Array.from(String(b));
+  var n = Math.min(aa.length, bb.length);
+  for (var i = 0; i < n; i++) {
+    var ca = aa[i].codePointAt(0), cb = bb[i].codePointAt(0);
+    if (ca !== cb) return ca < cb ? -1 : 1;
+  }
+  if (aa.length === bb.length) return 0;
+  return aa.length < bb.length ? -1 : 1;
+}
+var NON_PRINTABLE_RE = /[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Zl}\p{Zp}\p{Zs}]/u;
+function pyIsPrintable(ch, cp) {
+  if (cp === 0x20) return true;
+  return !NON_PRINTABLE_RE.test(ch);
+}
+function hexPad(cp, w) {
+  var h = cp.toString(16);
+  while (h.length < w) h = "0" + h;
+  return h;
+}
+function pyRepr(s) {
+  // Mirrors CPython repr() of a str.
+  s = String(s);
+  var quote = "'";
+  if (s.indexOf("'") >= 0 && s.indexOf('"') < 0) quote = '"';
+  var out = quote;
+  for (const ch of s) {
+    var cp = ch.codePointAt(0);
+    if (ch === quote || ch === "\\") out += "\\" + ch;
+    else if (ch === "\n") out += "\\n";
+    else if (ch === "\r") out += "\\r";
+    else if (ch === "\t") out += "\\t";
+    else if (pyIsPrintable(ch, cp)) out += ch;
+    else if (cp < 0x100) out += "\\x" + hexPad(cp, 2);
+    else if (cp < 0x10000) out += "\\u" + hexPad(cp, 4);
+    else out += "\\U" + hexPad(cp, 8);
+  }
+  return out + quote;
+}
+// CSV parsing with CPython csv module semantics (lenient quoting, CR, LF or
+// CRLF row endings, quotes only special at the start of a field). A line
+// with no characters at all yields a zero-field row, like the csv module.
+function parseCsvRows(text) {
+  text = String(text).replace(/^\uFEFF/, "");
+  var rows = [], row = [], field = "";
+  var state = 0; // 0 = start of field, 1 = in field, 2 = in quoted field, 3 = quote seen in quoted field
+  var skipLF = false, touched = false;
+  function endField() { row.push(field); field = ""; }
+  function endRow() {
+    if (!touched && row.length === 0 && field === "") rows.push([]);
+    else { endField(); rows.push(row); }
+    row = []; touched = false;
+  }
+  for (var i = 0; i < text.length; i++) {
+    var ch = text[i];
+    if (skipLF) { skipLF = false; if (ch === "\n") continue; }
+    if (state === 2) {
+      if (ch === '"') state = 3;
+      else field += ch;
+      continue;
+    }
+    if (state === 3) {
+      if (ch === '"') { field += '"'; state = 2; continue; }
+      state = 1;
+    }
+    if (ch === ",") { endField(); state = 0; touched = true; continue; }
+    if (ch === "\r" || ch === "\n") {
+      endRow(); state = 0;
+      if (ch === "\r") skipLF = true;
+      continue;
+    }
+    if (state === 0 && ch === '"') { state = 2; touched = true; continue; }
+    field += ch; state = 1; touched = true;
+  }
+  if (state !== 0 || row.length > 0 || field !== "") endRow();
+  return rows;
+}
+function isLeap(y) { return (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0; }
+var MONTH_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+function validDate(y, mo, d) {
+  if (y < 1 || y > 9999 || mo < 1 || mo > 12 || d < 1) return false;
+  var dim = MONTH_DAYS[mo - 1] + (mo === 2 && isLeap(y) ? 1 : 0);
+  return d <= dim;
+}
+function daysFromCivil(y, m, d) {
+  var yy = m <= 2 ? y - 1 : y;
+  var era = Math.floor(yy / 400);
+  var yoe = yy - era * 400;
+  var mp = (m + 9) % 12;
+  var doy = Math.floor((153 * mp + 2) / 5) + d - 1;
+  var doe = yoe * 365 + Math.floor(yoe / 4) - Math.floor(yoe / 100) + doy;
+  return era * 146097 + doe - 719468;
+}
+function civilFromDays(z) {
+  z += 719468;
+  var era = Math.floor(z / 146097);
+  var doe = z - era * 146097;
+  var yoe = Math.floor((doe - Math.floor(doe / 1460) + Math.floor(doe / 36524) - Math.floor(doe / 146096)) / 365);
+  var y = yoe + era * 400;
+  var doy = doe - (365 * yoe + Math.floor(yoe / 4) - Math.floor(yoe / 100));
+  var mp = Math.floor((5 * doy + 2) / 153);
+  var d = doy - Math.floor((153 * mp + 2) / 5) + 1;
+  var mo = mp < 10 ? mp + 3 : mp - 9;
+  return { y: mo <= 2 ? y + 1 : y, mo: mo, d: d };
+}
+function isoWeek1Monday(y) {
+  var jan4 = daysFromCivil(y, 1, 4);
+  var dow = (((jan4 + 3) % 7) + 7) % 7; // Monday = 0; epoch day 0 was a Thursday
+  return jan4 - dow;
+}
+function isoWeeksInYear(y) {
+  var jan1 = daysFromCivil(y, 1, 1);
+  var dow = (((jan1 + 3) % 7) + 7) % 7;
+  return (dow === 3 || (dow === 2 && isLeap(y))) ? 53 : 52;
+}
+function makeTs(y, mo, d, h, mi, s, micro, offsetSec) {
+  var epochSec = daysFromCivil(y, mo, d) * 86400 + h * 3600 + mi * 60 + s - (offsetSec || 0);
+  return { micro: BigInt(epochSec) * 1000000n + BigInt(micro), y: y, mo: mo, d: d, h: h, mi: mi };
+}
+function floorDivBig(a, b) {
+  var q = a / b;
+  if (a % b !== 0n && a < 0n) q -= 1n;
+  return q;
+}
+function daysBetween(asOf, ts) {
+  // (as_of - ts).days: timedelta days, floored.
+  return Number(floorDivBig(asOf.micro - ts.micro, 86400000000n));
+}
+function nowTs() {
+  var micro = BigInt(Date.now()) * 1000n;
+  var totalSec = floorDivBig(micro, 1000000n);
+  var days = floorDivBig(totalSec, 86400n);
+  var rem = totalSec - days * 86400n;
+  var c = civilFromDays(Number(days));
+  return { micro: micro, y: c.y, mo: c.mo, d: c.d, h: Number(rem / 3600n), mi: Number((rem % 3600n) / 60n) };
+}
+function p2(n) { return (n < 10 ? "0" : "") + n; }
+function fmtDate(ts) { return ts.y + "-" + p2(ts.mo) + "-" + p2(ts.d); }
+function fmtDateTime(ts) { return fmtDate(ts) + " " + p2(ts.h) + ":" + p2(ts.mi); }
+function parseIsoOffset(off) {
+  if (off === "") return 0;
+  var om = /^([+-])(\d{2})(?::?(\d{2}))?(?::?(\d{2}))?$/.exec(off);
+  if (!om) return null;
+  var oh = +om[2], omi = om[3] === undefined ? 0 : +om[3], osec = om[4] === undefined ? 0 : +om[4];
+  if (oh > 23 || omi > 59 || osec > 59) return null;
+  return (om[1] === "-" ? -1 : 1) * (oh * 3600 + omi * 60 + osec);
+}
+function parseIsoTime(t) {
+  var m = /^(\d{1,2})(?::(\d{2}))?(?::(\d{2}))?(?:[.,](\d+))?(.*)$/.exec(t);
+  if (!m) return null;
+  var h = +m[1];
+  var mi = m[2] === undefined ? null : +m[2];
+  var sec = m[3] === undefined ? null : +m[3];
+  var micro = m[4] === undefined ? 0 : parseInt((m[4] + "000000").slice(0, 6), 10);
+  var rest = m[5];
+  if (mi === null && sec === null && m[4] === undefined && rest !== "" &&
+      !/^[+-]/.test(rest) && rest !== "Z" && rest !== "z") {
+    // Basic-format time: HH, HHMM or HHMMSS, then fraction or offset.
+    var bm = /^(\d{2})(\d{2})?(\d{2})?(?:[.,](\d+))?(.*)$/.exec(t);
+    if (!bm) return null;
+    h = +bm[1];
+    mi = bm[2] === undefined ? 0 : +bm[2];
+    sec = bm[3] === undefined ? 0 : +bm[3];
+    micro = bm[4] === undefined ? 0 : parseInt((bm[4] + "000000").slice(0, 6), 10);
+    rest = bm[5];
+  }
+  if (mi === null) mi = 0;
+  if (sec === null) sec = 0;
+  var offsetSec = parseIsoOffset(rest);
+  if (offsetSec === null) return null;
+  if (h > 23 || mi > 59 || sec > 59) return null;
+  return { h: h, mi: mi, s: sec, micro: micro, offsetSec: offsetSec };
+}
+function isoParse(s) {
+  // Mirrors datetime.fromisoformat on Python 3.11 and newer.
+  var m, y, mo, d, rest;
+  if ((m = /^(\d{4})-W(\d{2})-(\d)/.exec(s))) {
+    var wy = +m[1], wk = +m[2], wd = +m[3];
+    if (wk < 1 || wk > isoWeeksInYear(wy) || wd < 1 || wd > 7) return null;
+    var c = civilFromDays(isoWeek1Monday(wy) + (wk - 1) * 7 + (wd - 1));
+    y = c.y; mo = c.mo; d = c.d;
+    rest = s.slice(m[0].length);
+  } else if ((m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s))) {
+    y = +m[1]; mo = +m[2]; d = +m[3];
+    if (!validDate(y, mo, d)) return null;
+    rest = s.slice(m[0].length);
+  } else if ((m = /^(\d{4})(\d{2})(\d{2})/.exec(s))) {
+    y = +m[1]; mo = +m[2]; d = +m[3];
+    if (!validDate(y, mo, d)) return null;
+    rest = s.slice(m[0].length);
+  } else return null;
+  if (rest === "") return makeTs(y, mo, d, 0, 0, 0, 0, 0);
+  var tm = parseIsoTime(rest.slice(1));
+  if (!tm) return null;
+  return makeTs(y, mo, d, tm.h, tm.mi, tm.s, tm.micro, tm.offsetSec);
+}
+var STRPTIME = [
+  { re: /^(\d{4})-(\d{1,2})-(\d{1,2})T(\d{1,2}):(\d{1,2}):(\d{1,2})$/, kind: "ymd", time: "hms" },
+  { re: /^(\d{4})-(\d{1,2})-(\d{1,2})\s+(\d{1,2}):(\d{1,2}):(\d{1,2})$/, kind: "ymd", time: "hms" },
+  { re: /^(\d{4})-(\d{1,2})-(\d{1,2})\s+(\d{1,2}):(\d{1,2})$/, kind: "ymd", time: "hm" },
+  { re: /^(\d{4})-(\d{1,2})-(\d{1,2})$/, kind: "ymd", time: "" },
+  { re: /^(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{1,2}):(\d{1,2})$/, kind: "dmy", time: "hm" },
+  { re: /^(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{1,2}):(\d{1,2})$/, kind: "mdy", time: "hm" },
+  { re: /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/, kind: "dmy", time: "" },
+  { re: /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/, kind: "mdy", time: "" }
+];
+function tryStrptime(t, spec) {
+  var m = spec.re.exec(t);
+  if (!m) return null;
+  var y, mo, d, h = 0, mi = 0, s = 0;
+  if (spec.kind === "ymd") { y = +m[1]; mo = +m[2]; d = +m[3]; }
+  else if (spec.kind === "dmy") { d = +m[1]; mo = +m[2]; y = +m[3]; }
+  else { mo = +m[1]; d = +m[2]; y = +m[3]; }
+  if (spec.time === "hms") { h = +m[4]; mi = +m[5]; s = +m[6]; }
+  else if (spec.time === "hm") { h = +m[4]; mi = +m[5]; }
+  if (!validDate(y, mo, d)) return null;
+  if (h > 23 || mi > 59 || s > 59) return null;
+  return makeTs(y, mo, d, h, mi, s, 0, 0);
+}
+function parseTimestamp(text) {
+  if (text === null || text === undefined) return null;
+  var t = pyStrip(String(text));
+  if (!t) return null;
+  var cand = t;
+  if (/[Zz]$/.test(cand)) cand = cand.slice(0, -1) + "+00:00";
+  var parsed = isoParse(cand);
+  if (parsed) return parsed;
+  for (var i = 0; i < STRPTIME.length; i++) {
+    parsed = tryStrptime(cand, STRPTIME[i]);
+    if (parsed) return parsed;
+  }
+  return null;
+}
+function fmtF(x, digits) {
+  // Exact Python "%.<digits>f" formatting: round half even on the
+  // exact binary value of the double.
+  if (Number.isNaN(x)) return "nan";
+  if (x === Infinity) return "inf";
+  if (x === -Infinity) return "-inf";
+  var neg = x < 0 || (x === 0 && 1 / x < 0);
+  var dv = new DataView(new ArrayBuffer(8));
+  dv.setFloat64(0, Math.abs(x));
+  var bits = dv.getBigUint64(0);
+  var exp = Number((bits >> 52n) & 0x7ffn);
+  var frac = bits & ((1n << 52n) - 1n);
+  var mant, e2;
+  if (exp === 0) { mant = frac; e2 = -1074; }
+  else { mant = frac | (1n << 52n); e2 = exp - 1075; }
+  var num = mant * (5n ** BigInt(digits));
+  var e = e2 + digits;
+  var q;
+  if (e >= 0) q = num << BigInt(e);
+  else {
+    var den = 1n << BigInt(-e);
+    q = num / den;
+    var r = num % den;
+    if (r * 2n > den || (r * 2n === den && (q & 1n) === 1n)) q += 1n;
+  }
+  var s = q.toString();
+  if (digits > 0) {
+    while (s.length <= digits) s = "0" + s;
+    s = s.slice(0, s.length - digits) + "." + s.slice(s.length - digits);
+  }
+  return (neg ? "-" : "") + s;
+}
+function pyJsonEscape(s) {
+  var out = '"';
+  for (var i = 0; i < s.length; i++) {
+    var c = s.charCodeAt(i), ch = s[i];
+    if (ch === '"') out += '\\"';
+    else if (ch === "\\") out += "\\\\";
+    else if (ch === "\n") out += "\\n";
+    else if (ch === "\r") out += "\\r";
+    else if (ch === "\t") out += "\\t";
+    else if (ch === "\b") out += "\\b";
+    else if (ch === "\f") out += "\\f";
+    else if (c < 0x20 || c > 0x7e) {
+      var hex = c.toString(16);
+      while (hex.length < 4) hex = "0" + hex;
+      out += "\\u" + hex;
+    } else out += ch;
+  }
+  return out + '"';
+}
+function pyJson(value, ind) {
+  var pad = " ".repeat(ind), pad2 = " ".repeat(ind + 2);
+  if (value === null) return "null";
+  if (value === true) return "true";
+  if (value === false) return "false";
+  if (typeof value === "bigint") return value.toString();
+  if (typeof value === "number") return String(value);
+  if (value.__pyfloat) return pyFloatRepr(value.v);
+  if (typeof value === "string") return pyJsonEscape(value);
+  if (Array.isArray(value)) {
+    if (!value.length) return "[]";
+    return "[\n" + value.map(function (item) {
+      return pad2 + pyJson(item, ind + 2);
+    }).join(",\n") + "\n" + pad + "]";
+  }
+  var keys = Object.keys(value);
+  if (!keys.length) return "{}";
+  return "{\n" + keys.map(function (k) {
+    return pad2 + pyJsonEscape(k) + ": " + pyJson(value[k], ind + 2);
+  }).join(",\n") + "\n" + pad + "}";
+}
+function fmt1(x) { return fmtF(x, 1); }
+function PyFloat(v) { return { __pyfloat: true, v: v }; }
+function pyRound1(x) { return PyFloat(Number(fmtF(x, 1))); }
+function pyFloatRepr(x) {
+  // Mirrors CPython repr() of a float, as json.dumps emits it.
+  if (Number.isNaN(x)) return "NaN";
+  if (x === Infinity) return "Infinity";
+  if (x === -Infinity) return "-Infinity";
+  if (x === 0) return (1 / x < 0) ? "-0.0" : "0.0";
+  var sign = x < 0 ? "-" : "";
+  var s = String(Math.abs(x));
+  var mant = s, expPart = 0, ei = s.indexOf("e");
+  if (ei >= 0) { mant = s.slice(0, ei); expPart = parseInt(s.slice(ei + 1), 10); }
+  var dot = mant.indexOf(".");
+  var intPart = dot >= 0 ? mant.slice(0, dot) : mant;
+  var fracPart = dot >= 0 ? mant.slice(dot + 1) : "";
+  var digits = intPart + fracPart;
+  var decExp = intPart.length + expPart;
+  var lead = 0;
+  while (lead < digits.length && digits[lead] === "0") lead++;
+  digits = digits.slice(lead);
+  decExp -= lead;
+  var trail = digits.length;
+  while (trail > 1 && digits[trail - 1] === "0") trail--;
+  digits = digits.slice(0, trail);
+  if (decExp <= -4 || decExp >= 17) {
+    var e = decExp - 1;
+    var m = digits[0] + (digits.length > 1 ? "." + digits.slice(1) : "");
+    var es = String(Math.abs(e));
+    if (es.length < 2) es = "0" + es;
+    return sign + m + "e" + (e < 0 ? "-" : "+") + es;
+  }
+  if (decExp <= 0) return sign + "0." + "0".repeat(-decExp) + digits;
+  if (decExp >= digits.length) {
+    return sign + digits + "0".repeat(decExp - digits.length) + ".0";
+  }
+  return sign + digits.slice(0, decExp) + "." + digits.slice(decExp);
+}
+function bitLenBig(n) { return n.toString(2).length; }
+function rationalToDouble(num, den) {
+  // Correctly rounded num/den as a double, like Python int/int.
+  if (num === 0n) return 0;
+  var neg = num < 0n;
+  var n = neg ? -num : num, d = den;
+  var e = bitLenBig(n) - bitLenBig(d);
+  function cmpPow2(exp) {
+    // Compare n/d with 2^exp.
+    if (exp >= 0) {
+      var rhs = d << BigInt(exp);
+      return n < rhs ? -1 : (n > rhs ? 1 : 0);
+    }
+    var lhs = n << BigInt(-exp);
+    return lhs < d ? -1 : (lhs > d ? 1 : 0);
+  }
+  if (cmpPow2(e) < 0) e--;
+  var shift = 52 - e;
+  var q, r, divisor;
+  if (shift >= 0) {
+    var scaled = n << BigInt(shift);
+    q = scaled / d; r = scaled % d; divisor = d;
+  } else {
+    divisor = d << BigInt(-shift);
+    q = n / divisor; r = n % divisor;
+  }
+  if (r * 2n > divisor || (r * 2n === divisor && (q & 1n) === 1n)) q += 1n;
+  if (q >= (1n << 53n)) { q >>= 1n; e++; }
+  if (e > 1023) throw new Error("integer division result too large for a float");
+  var dv = new DataView(new ArrayBuffer(8));
+  if (e >= -1022) {
+    var bits = (BigInt(e + 1023) << 52n) | (q - (1n << 52n));
+    if (neg) bits |= 1n << 63n;
+    dv.setBigUint64(0, bits);
+    return dv.getFloat64(0);
+  }
+  // Subnormal or zero: scale the mantissa down.
+  var drop = -1022 - e;
+  var m = q >> BigInt(drop);
+  var rem = q - (m << BigInt(drop));
+  var half = 1n << BigInt(drop - 1);
+  if (rem > half || (rem === half && (m & 1n) === 1n)) m += 1n;
+  var sbits = m;
+  if (neg) sbits |= 1n << 63n;
+  dv.setBigUint64(0, sbits);
+  return dv.getFloat64(0);
+}
+function pyFloatSum(values) {
+  // CPython 3.12 built-in sum() over floats: Neumaier summation.
+  var total = 0, comp = 0;
+  for (var i = 0; i < values.length; i++) {
+    var x = values[i];
+    var t = total + x;
+    if (Math.abs(total) >= Math.abs(x)) comp += (total - t) + x;
+    else comp += (x - t) + total;
+    total = t;
+  }
+  return total + comp;
+}
+function findColumn(header, aliases) {
+  for (var i = 0; i < aliases.length; i++) {
+    if (header.indexOf(aliases[i]) >= 0) return aliases[i];
+  }
+  return null;
+}
+function rowCells(header, raw) {
+  var cells = new Map();
+  for (var j = 0; j < header.length; j++) cells.set(header[j], pyStrip(raw[j]));
+  return cells;
+}
+function cellOf(cells, column) {
+  if (column === null) return "";
+  return cells.has(column) ? cells.get(column) : "";
+}
+function isBlankRow(raw) {
+  return raw.length === 0 || raw.every(function (c) { return pyStrip(c) === ""; });
+}
+function checkCsvText(text) {
+  if (String(text).indexOf("\0") >= 0) throw new Error("line contains NUL");
+}
+var PY_INT_RE = /^[+-]?[0-9](?:_?[0-9])*$/;
+var PY_FLOAT_RE = /^[+-]?(?:(?:[0-9](?:_?[0-9])*)?\.(?:[0-9](?:_?[0-9])*)?|[0-9](?:_?[0-9])*\.)(?:[eE][+-]?[0-9](?:_?[0-9])*)?$|^[+-]?[0-9](?:_?[0-9])*(?:[eE][+-]?[0-9](?:_?[0-9])*)?$/;
+function pyFloatValue(t) {
+  // Value of a Python float() literal, or null when float() rejects it.
+  var lowered = t.toLowerCase();
+  if (lowered === "inf" || lowered === "+inf" ||
+      lowered === "infinity" || lowered === "+infinity") return Infinity;
+  if (lowered === "-inf" || lowered === "-infinity") return -Infinity;
+  if (lowered === "nan" || lowered === "+nan" || lowered === "-nan") return NaN;
+  if (!PY_FLOAT_RE.test(t)) return null;
+  if (!/[0-9]/.test(t.split(/[eE]/)[0])) return null;
+  return Number(t.replace(/_/g, ""));
+}
+function parseBigIntOption(v, defVal, flagName) {
+  if (v === undefined || v === null || v === "") return defVal;
+  if (typeof v === "bigint") return v;
+  if (typeof v === "number") {
+    if (Number.isInteger(v)) return BigInt(v);
+    throw new Error("argument " + flagName + ": invalid int value: " + pyRepr(String(v)));
+  }
+  var t = pyStrip(String(v));
+  if (PY_INT_RE.test(t)) {
+    var neg = t[0] === "-";
+    var digits = t.replace(/^[+-]/, "").replace(/_/g, "");
+    var val = BigInt(digits);
+    return neg ? -val : val;
+  }
+  throw new Error("argument " + flagName + ": invalid int value: " + pyRepr(String(v)));
+}
+function parseFloatOption(v, defVal, flagName) {
+  if (v === undefined || v === null || v === "") return defVal;
+  if (typeof v === "number") return v;
+  var t = pyStrip(String(v));
+  var val = pyFloatValue(t);
+  if (val === null) {
+    throw new Error("argument " + flagName + ": invalid float value: " + pyRepr(String(v)));
+  }
+  return val;
+}
+function parseAsOfOption(v) {
+  if (v === undefined || v === null || String(v) === "") return nowTs();
+  var asOf = parseTimestamp(String(v));
+  if (asOf === null) {
+    throw new Error("--as-of " + pyRepr(String(v)) + " is not a readable date");
+  }
+  return asOf;
+}
+var NO_NOTE_VALUES = ["", "no", "false", "none", "n/a", "na", "-", "0"];
+var COMPLAINT_WORDS = [
+  "terrible", "awful", "horrible", "rude", "useless",
+  "unhelpful", "worst", "angry", "frustrated", "frustrating",
+  "disappointed", "never again", "cancel", "refund",
+  "complaint", "waste of time", "poor service", "bad service",
+  "slow"
+];
+function Finding(chat, rule, severity, message) {
+  return { chat: chat, rule: rule, severity: severity, message: message };
+}
+function findingStr(f) {
+  return f.severity.toUpperCase() + " [" + f.rule + "] " + f.chat + ": " + f.message;
+}
+function parseSeconds(text) {
+  // Mirrors parse_seconds: int first (BigInt), then a whole float.
+  if (text === null || text === undefined) return null;
+  var t = pyStrip(String(text));
+  if (!t) return null;
+  if (PY_INT_RE.test(t)) {
+    var neg = t[0] === "-";
+    var val = BigInt(t.replace(/^[+-]/, "").replace(/_/g, ""));
+    return neg ? -val : val;
+  }
+  var f = pyFloatValue(t);
+  if (f === null) return null;
+  if (f === Infinity || f === -Infinity) {
+    throw new Error("cannot convert float infinity to integer");
+  }
+  if (Number.isNaN(f)) throw new Error("cannot convert float NaN to integer");
+  if (f !== Math.trunc(f)) return null;
+  return BigInt(f);
+}
+function parseRating(text) {
+  if (text === null || text === undefined) return "unrated";
+  var t = pyStrip(String(text)).toLowerCase();
+  if (t === "" || t === "unrated" || t === "none" || t === "no rating") return "unrated";
+  if (t === "good" || t === "positive") return "good";
+  if (t === "bad" || t === "negative") return "bad";
+  return null;
+}
+function hasFollowupNote(chat) {
+  return NO_NOTE_VALUES.indexOf(pyStrip(chat.followup_note).toLowerCase()) < 0;
+}
+function parseTags(text) {
+  if (text === null || text === undefined) return [];
+  var t = pyStrip(String(text));
+  if (!t) return [];
+  var seps = [";", "|", ","];
+  for (var i = 0; i < seps.length; i++) {
+    if (t.indexOf(seps[i]) >= 0) {
+      return t.split(seps[i]).map(function (p) { return pyStrip(p); })
+        .filter(function (p) { return p !== ""; });
+    }
+  }
+  return [t];
+}
+function complaintWordsFound(comment) {
+  var lowered = comment.toLowerCase();
+  return COMPLAINT_WORDS.filter(function (w) { return lowered.indexOf(w) >= 0; });
+}
+function parseChats(text, asOf) {
+  var allRows = parseCsvRows(text);
+  if (!allRows.length) {
+    throw new Error("<text> is empty, no header row found");
+  }
+  var header = allRows[0].map(function (name) { return pyStrip(name); });
+  var idCol = findColumn(header, ["chat_id", "id", "chat"]);
+  if (idCol === null) {
+    throw new Error("<text> has no chat_id or id column (header is: " + header.join(", ") + ")");
+  }
+  var agentCol = findColumn(header, ["agent", "agent_name"]);
+  if (agentCol === null) {
+    throw new Error("<text> has no agent column (header is: " + header.join(", ") + ")");
+  }
+  var groupCol = findColumn(header, ["group", "team", "group_name"]);
+  var startedCol = findColumn(header,
+    ["started_at", "started", "chat_started", "start_date", "started_date", "date"]);
+  if (startedCol === null) {
+    throw new Error("<text> has no started_at column (header is: " + header.join(", ") + ")");
+  }
+  var durationCol = findColumn(header,
+    ["duration_seconds", "duration", "duration_secs", "duration_sec"]);
+  var ratingCol = findColumn(header, ["rating", "rate"]);
+  var commentCol = findColumn(header, ["rating_comment", "comment", "rating_text"]);
+  var tagsCol = findColumn(header, ["tags", "tag"]);
+  var firstResponseCol = findColumn(header,
+    ["first_response_seconds", "first_response", "first_response_secs",
+     "first_response_sec", "first_response_time"]);
+  var followupCol = findColumn(header,
+    ["followup_note", "follow_up_note", "followup", "follow_up", "followup_notes"]);
+  var findings = [], chats = [], seenIds = new Set();
+  for (var idx = 1; idx < allRows.length; idx++) {
+    var raw = allRows[idx], lineNumber = idx + 1;
+    if (isBlankRow(raw)) continue;
+    if (raw.length !== header.length) {
+      findings.push(Finding("row " + lineNumber, "malformed-row", "error",
+        "row has " + raw.length + " fields but the header has " + header.length +
+        ", so the row was skipped"));
+      continue;
+    }
+    var cells = rowCells(header, raw);
+    var chatId = cellOf(cells, idCol) || "row " + lineNumber;
+    if (seenIds.has(chatId)) {
+      findings.push(Finding(chatId, "duplicate-chat-id", "error",
+        "chat id appears more than once in the export"));
+    } else {
+      seenIds.add(chatId);
+    }
+    var chat = {
+      id: chatId,
+      agent: cellOf(cells, agentCol),
+      group: cellOf(cells, groupCol),
+      started_at: null,
+      duration_seconds: null,
+      rating: "unrated",
+      rating_comment: cellOf(cells, commentCol),
+      tags: tagsCol !== null ? parseTags(cellOf(cells, tagsCol)) : [],
+      first_response_seconds: null,
+      followup_note: cellOf(cells, followupCol),
+      line: lineNumber
+    };
+    if (!chat.agent) {
+      findings.push(Finding(chatId, "missing-agent", "error",
+        "agent is empty, so the chat cannot be attributed to anyone"));
+    }
+    var startedRaw = cellOf(cells, startedCol);
+    if (!startedRaw) {
+      findings.push(Finding(chatId, "missing-timestamp", "error",
+        "started_at is empty, so the chat has no start date to measure against"));
+    } else {
+      chat.started_at = parseTimestamp(startedRaw);
+      if (chat.started_at === null) {
+        findings.push(Finding(chatId, "invalid-timestamp", "error",
+          "started_at " + pyRepr(startedRaw) + " is not a readable date"));
+      } else if (chat.started_at.micro > asOf.micro) {
+        findings.push(Finding(chatId, "future-timestamp", "error",
+          "started_at " + fmtDateTime(chat.started_at) +
+          " is after the as-of date " + fmtDateTime(asOf)));
+      }
+    }
+    if (durationCol !== null) {
+      var draw = cellOf(cells, durationCol);
+      if (draw) {
+        var dparsed = parseSeconds(draw);
+        if (dparsed === null || dparsed < 0n) {
+          findings.push(Finding(chatId, "invalid-duration", "error",
+            "duration_seconds " + pyRepr(draw) +
+            " is not a whole number of zero or more seconds"));
+        } else {
+          chat.duration_seconds = dparsed;
+        }
+      }
+    }
+    if (ratingCol !== null) {
+      var rraw = cellOf(cells, ratingCol);
+      var rparsed = parseRating(rraw);
+      if (rparsed === null) {
+        findings.push(Finding(chatId, "invalid-rating", "error",
+          "rating " + pyRepr(rraw) + " is not good, bad, or unrated"));
+      } else {
+        chat.rating = rparsed;
+      }
+    }
+    if (firstResponseCol !== null) {
+      var fraw = cellOf(cells, firstResponseCol);
+      if (fraw) {
+        var fparsed = parseSeconds(fraw);
+        if (fparsed === null || fparsed < 0n) {
+          findings.push(Finding(chatId, "invalid-first-response", "error",
+            "first_response_seconds " + pyRepr(fraw) +
+            " is not a whole number of zero or more seconds"));
+        } else {
+          chat.first_response_seconds = fparsed;
+        }
+      }
+    }
+    if (chat.duration_seconds !== null && chat.first_response_seconds !== null &&
+        chat.first_response_seconds > chat.duration_seconds) {
+      findings.push(Finding(chatId, "first-response-after-end", "error",
+        "first_response_seconds is " + chat.first_response_seconds.toString() +
+        " but the chat lasted only " + chat.duration_seconds.toString() +
+        " seconds, so the first response cannot have come after the chat ended"));
+    }
+    chats.push(chat);
+  }
+  return { chats: chats, findings: findings };
+}
+function plural(count, singular) {
+  if (count === 1) return "1 " + singular;
+  return count + " " + singular + "s";
+}
+function ageDays(started, asOf) {
+  // (as_of - started).total_seconds() / 86400.0, as in days_between.
+  return rationalToDouble(asOf.micro - started.micro, 1000000n) / 86400.0;
+}
+function audit(chats, followupDays, minDuration, slowResponse, clusterMin, asOf) {
+  var findings = [];
+  chats.forEach(function (chat) {
+    var chatId = chat.id;
+    if (chat.rating === "bad" && !hasFollowupNote(chat)) {
+      if (chat.started_at !== null) {
+        var age = ageDays(chat.started_at, asOf);
+        if (age > Number(followupDays)) {
+          findings.push(Finding(chatId, "bad-rating-no-followup", "error",
+            "bad rating is " + fmt1(age) +
+            " days old with no follow-up note, past the " +
+            followupDays.toString() + " day follow-up window"));
+        }
+      }
+    }
+    if (chat.first_response_seconds !== null &&
+        chat.first_response_seconds > slowResponse && chat.rating === "bad") {
+      findings.push(Finding(chatId, "slow-first-response-bad-rating", "warning",
+        "first response took " + chat.first_response_seconds.toString() +
+        " seconds (over " + slowResponse.toString() +
+        ") and the chat was rated bad"));
+    }
+    if (chat.rating === "unrated" && chat.duration_seconds !== null &&
+        chat.duration_seconds > minDuration) {
+      findings.push(Finding(chatId, "unrated-long-chat", "warning",
+        "chat lasted " + chat.duration_seconds.toString() +
+        " seconds (over " + minDuration.toString() +
+        ") and was never rated, so a long conversation left no feedback"));
+    }
+    if (chat.rating === "good" && chat.rating_comment) {
+      var words = complaintWordsFound(chat.rating_comment);
+      if (words.length) {
+        findings.push(Finding(chatId, "good-rating-complaint-comment", "warning",
+          "chat was rated good but the comment says " +
+          words.map(function (w) { return '"' + w + '"'; }).join(", ") +
+          ", so the rating and the comment disagree"));
+      }
+    }
+  });
+  var badByAgent = new Map(), badByGroup = new Map();
+  chats.forEach(function (chat) {
+    if (chat.rating !== "bad") return;
+    if (chat.agent) badByAgent.set(chat.agent, (badByAgent.get(chat.agent) || 0) + 1);
+    if (chat.group) badByGroup.set(chat.group, (badByGroup.get(chat.group) || 0) + 1);
+  });
+  Array.from(badByAgent.keys()).sort(cmpPyStr).forEach(function (agent) {
+    var count = badByAgent.get(agent);
+    if (BigInt(count) >= clusterMin) {
+      findings.push(Finding("agent:" + agent, "bad-rating-cluster-agent", "warning",
+        agent + " collected " + plural(count, "bad rating") +
+        ", so bad ratings are clustering on one agent"));
+    }
+  });
+  Array.from(badByGroup.keys()).sort(cmpPyStr).forEach(function (group) {
+    var count = badByGroup.get(group);
+    if (BigInt(count) >= clusterMin) {
+      findings.push(Finding("group:" + group, "bad-rating-cluster-group", "warning",
+        group + " collected " + plural(count, "bad rating") +
+        ", so bad ratings are clustering on one group"));
+    }
+  });
+  return findings;
+}
+function buildTable(chats, key) {
+  var rows = new Map();
+  chats.forEach(function (chat) {
+    var name = chat[key] || "(no " + key + ")";
+    if (!rows.has(name)) {
+      var row = { chats: 0, rated: 0, good: 0, bad: 0, unrated: 0 };
+      row[key] = name;
+      rows.set(name, row);
+    }
+    var r = rows.get(name);
+    r.chats += 1;
+    if (chat.rating === "good") { r.rated += 1; r.good += 1; }
+    else if (chat.rating === "bad") { r.rated += 1; r.bad += 1; }
+    else { r.unrated += 1; }
+  });
+  var sorted = Array.from(rows.values()).sort(function (a, b) {
+    return cmpPyStr(a[key], b[key]);
+  });
+  return sorted.map(function (row) {
+    var entry = {};
+    entry[key] = row[key];
+    entry.chats = row.chats;
+    entry.rated = row.rated;
+    entry.good = row.good;
+    entry.bad = row.bad;
+    entry.unrated = row.unrated;
+    entry.csat_pct = row.rated ? pyRound1(100.0 * row.good / row.rated) : null;
+    entry.response_rate_pct = row.chats
+      ? pyRound1(100.0 * row.rated / row.chats) : null;
+    return entry;
+  });
+}
+function summarize(chats, findings) {
+  function countRule(name) {
+    return findings.filter(function (f) { return f.rule === name; }).length;
+  }
+  var errors = findings.filter(function (f) { return f.severity === "error"; }).length;
+  var rated = chats.filter(function (c) { return c.rating !== "unrated"; }).length;
+  var good = chats.filter(function (c) { return c.rating === "good"; }).length;
+  var bad = chats.filter(function (c) { return c.rating === "bad"; }).length;
+  var unrated = chats.filter(function (c) { return c.rating === "unrated"; }).length;
+  var durations = chats.filter(function (c) { return c.duration_seconds !== null; })
+    .map(function (c) { return c.duration_seconds; });
+  var firstResponses = chats
+    .filter(function (c) { return c.first_response_seconds !== null; })
+    .map(function (c) { return c.first_response_seconds; });
+  function average(values) {
+    if (!values.length) return null;
+    var total = 0n;
+    values.forEach(function (v) { total += v; });
+    return pyRound1(rationalToDouble(total, BigInt(values.length)));
+  }
+  var total = chats.length;
+  return {
+    chats: total,
+    rated: rated,
+    good: good,
+    bad: bad,
+    unrated: unrated,
+    findings: findings.length,
+    errors: errors,
+    warnings: findings.length - errors,
+    bad_no_followup: countRule("bad-rating-no-followup"),
+    agent_clusters: countRule("bad-rating-cluster-agent"),
+    group_clusters: countRule("bad-rating-cluster-group"),
+    slow_bad: countRule("slow-first-response-bad-rating"),
+    unrated_long: countRule("unrated-long-chat"),
+    good_complaint: countRule("good-rating-complaint-comment"),
+    avg_duration: average(durations),
+    avg_first_response: average(firstResponses),
+    csat_pct: rated ? pyRound1(100.0 * good / rated) : null,
+    response_rate_pct: total ? pyRound1(100.0 * rated / total) : null,
+    per_agent: buildTable(chats, "agent"),
+    per_group: buildTable(chats, "group")
+  };
+}
+function formatTable(table, key) {
+  var lines = [padRightCp(key, 12) + " " + padLeftCp("chats", 5) + " " +
+    padLeftCp("rated", 5) + " " + padLeftCp("good", 4) + " " +
+    padLeftCp("bad", 4) + " " + padLeftCp("unrated", 7) + " " +
+    padLeftCp("csat%", 6) + " " + padLeftCp("resp%", 6)];
+  table.forEach(function (row) {
+    var csat = row.csat_pct !== null ? fmt1(row.csat_pct.v) : "-";
+    var resp = row.response_rate_pct !== null ? fmt1(row.response_rate_pct.v) : "-";
+    lines.push(padRightCp(row[key], 12) + " " + padLeftCp(String(row.chats), 5) +
+      " " + padLeftCp(String(row.rated), 5) + " " + padLeftCp(String(row.good), 4) +
+      " " + padLeftCp(String(row.bad), 4) + " " + padLeftCp(String(row.unrated), 7) +
+      " " + padLeftCp(csat, 6) + " " + padLeftCp(resp, 6));
+  });
+  return lines;
+}
+function renderText(findings, summary) {
+  var lines = findings.map(findingStr);
+  lines.push("");
+  lines.push("Chats: " + summary.chats + ", rated: " + summary.rated +
+    ", good: " + summary.good + ", bad: " + summary.bad +
+    ", unrated: " + summary.unrated + ", findings: " + summary.findings +
+    ", errors: " + summary.errors + ", warnings: " + summary.warnings);
+  lines.push("Bad ratings with no follow-up: " + summary.bad_no_followup +
+    ", agent clusters: " + summary.agent_clusters +
+    ", group clusters: " + summary.group_clusters +
+    ", slow first response with bad rating: " + summary.slow_bad);
+  lines.push("Unrated long chats: " + summary.unrated_long +
+    ", good ratings with complaint comments: " + summary.good_complaint);
+  var avgDuration = summary.avg_duration !== null ? fmt1(summary.avg_duration.v) : "-";
+  var avgResponse = summary.avg_first_response !== null
+    ? fmt1(summary.avg_first_response.v) : "-";
+  var csat = summary.csat_pct !== null ? fmt1(summary.csat_pct.v) : "-";
+  var resp = summary.response_rate_pct !== null ? fmt1(summary.response_rate_pct.v) : "-";
+  lines.push("Average duration: " + avgDuration +
+    " seconds, average first response: " + avgResponse + " seconds");
+  lines.push("CSAT: " + csat + "% good of rated chats, rating response rate: " +
+    resp + "% of chats rated");
+  lines.push("");
+  lines.push("Per-agent summary:");
+  lines = lines.concat(formatTable(summary.per_agent, "agent"));
+  lines.push("");
+  lines.push("Per-group summary:");
+  lines = lines.concat(formatTable(summary.per_group, "group"));
+  if (summary.findings === 0) {
+    lines.push("");
+    lines.push("Ratings are clean.");
+  }
+  return lines.join("\n") + "\n";
+}
+function renderJson(findings, summary) {
+  var findingsList = findings.map(function (f) {
+    return { chat: f.chat, rule: f.rule, severity: f.severity, message: f.message };
+  });
+  var finalObj = {};
+  Object.keys(summary).forEach(function (k) {
+    finalObj[k] = k === "findings" ? findingsList : summary[k];
+  });
+  return pyJson(finalObj, 0) + "\n";
+}
+window.runTool = function (csvText, options) {
+  options = options || {};
+  try {
+    var followupDays = parseBigIntOption(options.followupDays, 1n, "--followup-days");
+    var minDuration = parseBigIntOption(options.minDuration, 600n, "--min-duration");
+    var slowResponse = parseBigIntOption(options.slowResponse, 300n, "--slow-response");
+    var clusterMin = parseBigIntOption(options.clusterMin, 3n, "--cluster-min");
+    if (followupDays < 0n) return "ERROR: --followup-days must be at least 0\n";
+    if (minDuration < 0n) return "ERROR: --min-duration must be at least 0\n";
+    if (slowResponse < 0n) return "ERROR: --slow-response must be at least 0\n";
+    if (clusterMin < 1n) return "ERROR: --cluster-min must be at least 1\n";
+    var asOf = parseAsOfOption(options.asOf);
+    var parsed = parseChats(
+      csvText === undefined || csvText === null ? "" : String(csvText), asOf);
+    var findings = parsed.findings.concat(audit(parsed.chats, followupDays,
+      minDuration, slowResponse, clusterMin, asOf));
+    var summary = summarize(parsed.chats, findings);
+    if (options.json) return renderJson(findings, summary);
+    return renderText(findings, summary);
+  } catch (e) {
+    return "ERROR: " + e.message + "\n";
+  }
+};
+</script>
+<script>
+var SAMPLE = "chat_id,agent,group,started_at,duration_seconds,rating,rating_comment,tags,first_response_seconds,followup_note\nL-101,Ana,Support,2026-11-28 09:00,900,bad,Agent was rude and unhelpful,billing,420,\nL-102,Ben,Support,2026-11-28 10:00,300,bad,Terrible service,,120,\nL-103,Cara,Billing,2026-11-29 09:00,1200,bad,Worst experience,refund,60,Called customer refund issued\nL-104,Dan,Tech,2026-11-30 09:00,1800,unrated,,,90,\nL-105,Ana,Support,2026-11-30 10:00,200,good,Great help thanks,,45,\nL-106,Ben,Support,2026-11-30 11:00,450,good,Terrible wait but agent was nice,,200,\nL-107,Cara,Support,2026-11-30 12:00,700,unrated,,,30,\nL-108,Dan,Billing,2026-11-30 13:00,600,unrated,,,30,\nL-109,Ana,Tech,2026-12-01 09:00,601,unrated,,,30,\nL-110,Ben,Billing,2026-12-01 09:00,500,bad,Rude agent,,400,\nL-111,Cara,Support,2026-12-01 10:00,300,bad,Unhelpful,,90,\nL-112,Dan,Support,2026-12-01 11:00,180,good,Solved fast,,20,\nL-113,Ana,Support,2026-12-01 12:00,900,bad,Awful,,500,\nL-114,Ben,Tech,2026-12-01 13:00,120,good,Perfect,,15,\nL-115,Cara,Billing,2026-12-01 14:00,300,bad,Frustrated with the delay,,90,\nL-116,Dan,Tech,2026-11-27 09:00,300,bad,Worst support ever,,60,\nL-117,Ana,Support,2026-11-27 10:00,300,bad,Rude,,60,\nL-118,Ben,Support,2026-11-26 09:00,300,bad,Terrible,,60,\nL-119,Cara,Tech,2026-11-26 10:00,300,good,Never again awful service,,60,\nL-120,Dan,Support,2026-11-25 09:00,300,bad,Unhelpful and slow,,60,\nL-121,Ana,Support,not-a-date,300,good,,,60,\nL-122,Ben,Support,2026-12-05 09:00,300,good,,,60,\nL-101,Ana,Support,2026-11-28 09:00,300,good,All good,,60,\nL-123,Dan,Support,2026-11-30 09:00,300,good\nL-124,Cara,Support,2026-11-30 09:00,three,good,,,60,\nL-125,Dan,Support,2026-11-30 09:00,-5,good,,,60,\nL-126,Ana,Support,2026-11-30 09:00,300,maybe,,,60,\nL-127,Ben,Support,2026-11-30 09:00,300,good,,,soon,\nL-128,Cara,Support,2026-11-30 09:00,300,good,,,900,\nL-129,Dan,Support,,300,good,,,60,\nL-130,,Support,2026-11-30 09:00,120,good,,,60,\nL-131,Ben,Billing,2026-12-01 00:00,300,bad,No reply yet,,60,\nL-132,Ben,Billing,2026-11-30 23:00,300,bad,Still waiting,,60,\n";
+
+var inputEl = document.getElementById("input");
+var outEl = document.getElementById("out");
+var formatEl = document.getElementById("opt-format");
+var lastReport = "";
+document.getElementById("file").addEventListener("change", function (ev) {
+  var f = ev.target.files && ev.target.files[0];
+  if (!f) return;
+  var reader = new FileReader();
+  reader.onload = function () { inputEl.value = String(reader.result || ""); };
+  reader.readAsText(f);
+});
+function collectOptions() {
+  var options = { json: formatEl.value === "json" };
+  options.followupDays = document.getElementById("opt-followup").value;
+  options.minDuration = document.getElementById("opt-min-duration").value;
+  options.slowResponse = document.getElementById("opt-slow").value;
+  options.clusterMin = document.getElementById("opt-cluster").value;
+  options.asOf = document.getElementById("opt-asof").value;
+  return options;
+}
+function runNow() {
+  try {
+    lastReport = window.runTool(inputEl.value, collectOptions());
+    outEl.textContent = lastReport;
+  } catch (e) {
+    lastReport = "ERROR: " + e.message + "\n";
+    outEl.textContent = lastReport;
+  }
+}
+function loadSample() {
+  inputEl.value = SAMPLE;
+  document.getElementById("opt-followup").value = "1";
+  document.getElementById("opt-min-duration").value = "600";
+  document.getElementById("opt-slow").value = "300";
+  document.getElementById("opt-cluster").value = "3";
+  document.getElementById("opt-asof").value = "2026-12-02";
+  formatEl.value = "text";
+}
+document.getElementById("sample").addEventListener("click", function () {
+  loadSample();
+  runNow();
+});
+document.getElementById("run").addEventListener("click", runNow);
+document.getElementById("download").addEventListener("click", function () {
+  var text = lastReport || outEl.textContent;
+  var blob = new Blob([text], { type: "text/plain" });
+  var url = URL.createObjectURL(blob);
+  var a = document.createElement("a");
+  a.href = url;
+  a.download = formatEl.value === "json" ? "livechat-rating-doctor-report.json" : "livechat-rating-doctor-report.txt";
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+});
+loadSample();
+runNow();
+</script>
+</body>
+</html>
