@@ -40,6 +40,10 @@ python3 livechat_rating_doctor.py examples/sample.csv
 
 ## Input format
 
+Export your chats from the Text inbox at
+[text.com/app/inbox/chats](https://text.com/app/inbox/chats)
+to get this file.
+
 A CSV export with a header row. Columns used: `chat_id` (or
 `id`, `chat`), `agent`, `group`, `started_at`,
 `duration_seconds`, `rating`, `rating_comment`, `tags`,
