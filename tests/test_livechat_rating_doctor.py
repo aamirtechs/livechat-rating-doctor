@@ -746,6 +746,36 @@ class TestOutput(unittest.TestCase):
         self.assertIn("Per-group summary:", output)
         self.assertIn("Ratings are clean.", output)
 
+    def test_sample_per_day_rows(self):
+        path = os.path.join(EXAMPLES, "sample.csv")
+        stdout = io.StringIO()
+        with redirect_stdout(stdout):
+            code = lrd.main([path, "--as-of", "2026-12-02"])
+        self.assertEqual(code, 0)
+        before, _, table = stdout.getvalue().partition("Per-day summary:\n")
+        self.assertIn("Per-group summary:", before)
+        self.assertEqual(table.splitlines(), [
+            "date       chats rated good  csat%",
+            "2026-11-25     1     1    0    0.0",
+            "2026-11-26     2     2    1   50.0",
+            "2026-11-27     2     2    0    0.0",
+            "2026-11-28     3     3    1   33.3",
+            "2026-11-29     1     1    0    0.0",
+            "2026-11-30    12     8    7   87.5",
+            "2026-12-01     8     7    2   28.6",
+            "2026-12-05     1     1    1  100.0",
+        ])
+
+    def test_unrated_day_uses_start_date_as_written(self):
+        content = HEADER
+        content += row("L-1", started="2026-11-30T23:30:00-05:00",
+                       rating="unrated")
+        content += row("L-2", started="30/11/2026", rating="")
+        code, output = self.run_cli(content, ["--as-of", "2026-12-02"])
+        self.assertEqual(code, 0)
+        self.assertEqual(output.splitlines()[-3:], [
+            "2026-11-30     2     0    0      -", "", "Ratings are clean."])
+
     def test_json_output(self):
         code, output = self.run_cli(
             HEADER + row(), ["--as-of", "2026-12-02", "--json"])
@@ -754,6 +784,7 @@ class TestOutput(unittest.TestCase):
         self.assertEqual(report["chats"], 1)
         self.assertEqual(report["findings"], [])
         self.assertEqual(report["per_agent"][0]["agent"], "Ana")
+        self.assertNotIn("per_day", report)
 
     def test_check_fails_on_error(self):
         code, output = self.run_cli(

@@ -574,6 +574,30 @@ def format_table(table, key):
     return lines
 
 
+def format_daily_table(chats):
+    """Group chats by their recorded start date for the text report."""
+    rows = {}
+    for chat in chats:
+        if chat["started_at"] is None:
+            continue
+        day = chat["started_at"].date()
+        row = rows.setdefault(day, {"chats": 0, "rated": 0, "good": 0})
+        row["chats"] += 1
+        if chat["rating"] in ("good", "bad"):
+            row["rated"] += 1
+        if chat["rating"] == "good":
+            row["good"] += 1
+
+    lines = ["%-10s %5s %5s %4s %6s"
+             % ("date", "chats", "rated", "good", "csat%")]
+    for day, row in sorted(rows.items()):
+        csat = ("%.1f" % (100.0 * row["good"] / row["rated"])
+                if row["rated"] else "-")
+        lines.append("%-10s %5d %5d %4d %6s"
+                     % (day, row["chats"], row["rated"], row["good"], csat))
+    return lines
+
+
 def render_text(chats, findings, summary):
     """Render the text report."""
     lines = [str(item) for item in findings]
@@ -609,6 +633,9 @@ def render_text(chats, findings, summary):
     lines.append("")
     lines.append("Per-group summary:")
     lines.extend(format_table(summary["per_group"], "group"))
+    lines.append("")
+    lines.append("Per-day summary:")
+    lines.extend(format_daily_table(chats))
     if summary["findings"] == 0:
         lines.append("")
         lines.append("Ratings are clean.")

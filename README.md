@@ -143,6 +143,11 @@ and rating response rate (the share of chats rated at all),
 and per-agent and per-group tables with chats, rated, good,
 bad, unrated, CSAT percent, and response rate percent.
 
+The text report also shows CSAT by start date, oldest first.
+It uses the date as recorded in the export, skips chats with
+missing or unreadable start dates, and shows `-` on days with
+no rated chats. This table is not included in `--json`.
+
 ## Usage
 
 ```bash
@@ -203,6 +208,17 @@ group        chats rated good  bad unrated  csat%  resp%
 Billing          6     5    0    5       1    0.0   83.3
 Support         21    19   12    7       2   63.2   90.5
 Tech             5     3    2    1       2   66.7   60.0
+
+Per-day summary:
+date       chats rated good  csat%
+2026-11-25     1     1    0    0.0
+2026-11-26     2     2    1   50.0
+2026-11-27     2     2    0    0.0
+2026-11-28     3     3    1   33.3
+2026-11-29     1     1    0    0.0
+2026-11-30    12     8    7   87.5
+2026-12-01     8     7    2   28.6
+2026-12-05     1     1    1  100.0
 ```
 
 The sample has 33 rows; the malformed row 25 is skipped, so
@@ -252,6 +268,11 @@ group        chats rated good  bad unrated  csat%  resp%
 Billing          1     1    0    1       0    0.0  100.0
 Support          2     1    1    0       1  100.0   50.0
 
+Per-day summary:
+date       chats rated good  csat%
+2026-11-30     2     1    1  100.0
+2026-12-01     1     1    0    0.0
+
 Ratings are clean.
 ```
 
@@ -289,6 +310,10 @@ group        chats rated good  bad unrated  csat%  resp%
 Billing          1     1    1    0       0  100.0  100.0
 Support          1     0    0    0       1      -    0.0
 Tech             1     1    0    1       0    0.0  100.0
+
+Per-day summary:
+date       chats rated good  csat%
+2026-11-30     3     2    1   50.0
 ```
 
 With a 7 day follow-up window the overdue follow-ups clear:
@@ -393,7 +418,7 @@ report to a file.
 python3 -m unittest discover -s tests -v
 ```
 
-115 tests, all passing: timestamp parsing, seconds and
+117 tests, all passing: timestamp parsing, seconds and
 rating parsing, complaint word matching, header aliases and
 BOM handling, malformed rows, duplicate ids, invalid and
 future timestamps, missing timestamps and agents, invalid
@@ -404,9 +429,9 @@ the --slow-response flag, unrated duration boundaries and
 the --min-duration flag, good rating complaint comments,
 agent and group clusters and the --cluster-min flag, sample,
 clean, and warnings-only summary counts, per-agent and
-per-group CSAT and response rate math, flag variants, text
+per-group CSAT and response rate math, daily CSAT, flag variants, text
 and JSON output, `--check` and `--strict` exit codes,
-`--out` file output, and CLI error exits. The same 115
+`--out` file output, and CLI error exits. The same 117
 tests pass under pytest.
 
 ## License
