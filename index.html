@@ -898,7 +898,29 @@ function formatTable(table, key) {
   });
   return lines;
 }
-function renderText(findings, summary) {
+function formatDailyTable(chats) {
+  var rows = new Map();
+  chats.forEach(function (chat) {
+    if (chat.started_at === null) return;
+    var day = fmtDate(chat.started_at).padStart(10, "0");
+    if (!rows.has(day)) rows.set(day, { chats: 0, rated: 0, good: 0 });
+    var row = rows.get(day);
+    row.chats += 1;
+    if (chat.rating === "good" || chat.rating === "bad") row.rated += 1;
+    if (chat.rating === "good") row.good += 1;
+  });
+  var lines = [padRightCp("date", 10) + " " + padLeftCp("chats", 5) + " " +
+    padLeftCp("rated", 5) + " " + padLeftCp("good", 4) + " " + padLeftCp("csat%", 6)];
+  Array.from(rows.keys()).sort().forEach(function (day) {
+    var row = rows.get(day);
+    var csat = row.rated ? fmt1(100.0 * row.good / row.rated) : "-";
+    lines.push(day + " " + padLeftCp(String(row.chats), 5) + " " +
+      padLeftCp(String(row.rated), 5) + " " + padLeftCp(String(row.good), 4) +
+      " " + padLeftCp(csat, 6));
+  });
+  return lines;
+}
+function renderText(chats, findings, summary) {
   var lines = findings.map(findingStr);
   lines.push("");
   lines.push("Chats: " + summary.chats + ", rated: " + summary.rated +
@@ -926,6 +948,9 @@ function renderText(findings, summary) {
   lines.push("");
   lines.push("Per-group summary:");
   lines = lines.concat(formatTable(summary.per_group, "group"));
+  lines.push("");
+  lines.push("Per-day summary:");
+  lines = lines.concat(formatDailyTable(chats));
   if (summary.findings === 0) {
     lines.push("");
     lines.push("Ratings are clean.");
@@ -960,7 +985,7 @@ window.runTool = function (csvText, options) {
       minDuration, slowResponse, clusterMin, asOf));
     var summary = summarize(parsed.chats, findings);
     if (options.json) return renderJson(findings, summary);
-    return renderText(findings, summary);
+    return renderText(parsed.chats, findings, summary);
   } catch (e) {
     return "ERROR: " + e.message + "\n";
   }
